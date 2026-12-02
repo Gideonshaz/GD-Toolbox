@@ -66,6 +66,13 @@
             android:layout_height="wrap_content"
             android:text="📍  Mock location: …" />
 
+        <Button
+            android:id="@+id/btnMockSpot"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="📌  Mock spot: not set" />
+
         <TextView
             android:id="@+id/txtStatus"
             android:layout_width="match_parent"

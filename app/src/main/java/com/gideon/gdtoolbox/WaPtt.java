@@ -39,25 +39,34 @@ public final class WaPtt {
     }
 
     // ---------- Finder: logs WhatsApp's own opus-handling call chain ----------
+    // Hooks every File constructor and, whenever an .opus path is seen, dumps the
+    // full com.whatsapp call stack + the obfuscated class/method names. Record ONE
+    // voice note with this active and the log reveals the exact send path to pin.
     public static void installFinder(ClassLoader cl) {
-        try {
-            XposedHelpers.findAndHookConstructor(File.class, String.class, new XC_MethodHook() {
-                @Override protected void afterHookedMethod(MethodHookParam p) {
-                    String arg = (String) p.args[0];
-                    if (arg == null || !arg.endsWith(".opus")) return;
-                    StringBuilder sb = new StringBuilder(HookEntry.TAG + ": .opus touched -> " + arg + "\n");
-                    for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
-                        String c = e.getClassName();
-                        if (c.startsWith("com.whatsapp")) {
-                            sb.append("    @ ").append(c).append('.').append(e.getMethodName()).append('\n');
-                        }
-                    }
-                    XposedBridge.log(sb.toString());
+        XC_MethodHook logger = new XC_MethodHook() {
+            @Override protected void afterHookedMethod(MethodHookParam p) {
+                String path = null;
+                for (Object a : p.args) {
+                    if (a instanceof String && ((String) a).contains(".opus")) { path = (String) a; break; }
+                    if (a instanceof File && ((File) a).getPath().contains(".opus")) { path = ((File) a).getPath(); break; }
                 }
-            });
-        } catch (Throwable t) {
-            XposedBridge.log(HookEntry.TAG + ": finder install failed: " + t);
-        }
+                if (path == null) return;
+                StringBuilder sb = new StringBuilder(HookEntry.TAG + ": .opus @ " + path + "\n");
+                for (StackTraceElement e : Thread.currentThread().getStackTrace()) {
+                    String c = e.getClassName();
+                    // keep WhatsApp's own frames incl. the obfuscated LX/* dispatch classes
+                    if (c.startsWith("com.whatsapp") || c.startsWith("X.")) {
+                        sb.append("    @ ").append(c).append('.').append(e.getMethodName()).append('\n');
+                    }
+                }
+                XposedBridge.log(sb.toString());
+            }
+        };
+        // cover all three common File constructors WhatsApp may use
+        try { XposedHelpers.findAndHookConstructor(File.class, String.class, logger); } catch (Throwable ignore) {}
+        try { XposedHelpers.findAndHookConstructor(File.class, String.class, String.class, logger); } catch (Throwable ignore) {}
+        try { XposedHelpers.findAndHookConstructor(File.class, File.class, String.class, logger); } catch (Throwable ignore) {}
+        XposedBridge.log(HookEntry.TAG + ": finder armed (record ONE voice note, then read the log)");
     }
 
     // ---------- Force PTT once the target is pinned ----------

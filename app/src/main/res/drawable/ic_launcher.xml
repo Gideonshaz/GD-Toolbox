@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- rounded dark tile -->
+    <path
+        android:fillColor="#1B1F2A"
+        android:pathData="M24,0 L84,0 C97.3,0 108,10.7 108,24 L108,84 C108,97.3 97.3,108 84,108 L24,108 C10.7,108 0,97.3 0,84 L0,24 C0,10.7 10.7,0 24,0 Z" />
+
+    <!-- toolbox handle -->
+    <path
+        android:fillColor="#21C063"
+        android:pathData="M40,44 L40,34 C40,30.7 42.7,28 46,28 L62,28 C65.3,28 68,30.7 68,34 L68,44 L62,44 L62,35 L46,35 L46,44 Z" />
+
+    <!-- toolbox body -->
+    <path
+        android:fillColor="#21C063"
+        android:pathData="M28,42 L80,42 C83.3,42 86,44.7 86,48 L86,78 C86,81.3 83.3,84 80,84 L28,84 C24.7,84 22,81.3 22,78 L22,48 C22,44.7 24.7,42 28,42 Z" />
+
+    <!-- lid seam -->
+    <path
+        android:fillColor="#1B1F2A"
+        android:pathData="M22,56 L86,56 L86,60 L22,60 Z" />
+
+    <!-- latch -->
+    <path
+        android:fillColor="#1B1F2A"
+        android:pathData="M48,52 L60,52 L60,66 L48,66 Z" />
+    <path
+        android:fillColor="#21C063"
+        android:pathData="M51,55 L57,55 L57,63 L51,63 Z" />
+</vector>

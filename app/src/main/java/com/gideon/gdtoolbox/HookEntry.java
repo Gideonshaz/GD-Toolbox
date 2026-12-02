@@ -32,6 +32,13 @@ public class HookEntry implements IXposedHookLoadPackage {
         prefs.makeWorldReadable();
         XposedBridge.log(TAG + ": loaded in " + lpparam.packageName);
 
+        // Call-recording step 1: diagnostic probe (logcat tag GDPROBE)
+        try {
+            CallAudioProbe.install(lpparam.classLoader, lpparam.processName);
+        } catch (Throwable t) {
+            XposedBridge.log(TAG + ": probe install failed: " + t);
+        }
+
         if (WaPtt.isPinned()) {
             WaPtt.installForcePttHook(lpparam.classLoader, this::pttEnabled);
         } else {

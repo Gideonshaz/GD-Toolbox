@@ -1,10 +1,13 @@
 package com.gideon.gdtoolbox;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputType;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -23,7 +26,7 @@ public class MainActivity extends Activity {
     private static final int REQ_PICK_AUDIO = 1001;
 
     private TextView status;
-    private Button btnPtt, btnMock;
+    private Button btnPtt, btnMock, btnMockSpot;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -32,14 +35,17 @@ public class MainActivity extends Activity {
         status = findViewById(R.id.txtStatus);
         btnPtt = findViewById(R.id.btnPttToggle);
         btnMock = findViewById(R.id.btnMockToggle);
+        btnMockSpot = findViewById(R.id.btnMockSpot);
 
         findViewById(R.id.btnAudioToVoice).setOnClickListener(v -> pickAudio());
         btnPtt.setOnClickListener(v -> togglePtt());
         findViewById(R.id.btnDcStart).setOnClickListener(v -> dcStart());
         findViewById(R.id.btnDcStop).setOnClickListener(v -> dcStop());
         btnMock.setOnClickListener(v -> toggleMock());
+        btnMockSpot.setOnClickListener(v -> setMockSpot());
 
         refreshPttLabel();
+        refreshSpotLabel();
         refreshMockLabel();
         if (!RootShell.hasRoot()) log("⚠ Root not granted yet — tap a root button and allow the su prompt.");
     }
@@ -136,27 +142,97 @@ public class MainActivity extends Activity {
     }
 
     // ===== 5. Mock location toggle =====
+    // GD Toolbox is now the mock GPS itself (MockGpsService), fed with the saved spot.
     private void toggleMock() {
         new Thread(() -> {
-            boolean on = RootShell.run("appops get " + MOCK_PKG + " android:mock_location").out.toLowerCase().contains("allow");
-            boolean target = !on;
-            RootShell.run("appops set " + MOCK_PKG + " android:mock_location " + (target ? "allow" : "deny"));
-            if (target) {
-                // launch the Fake GPS app so you can drop the pin
-                RootShell.run("monkey -p " + MOCK_PKG + " -c android.intent.category.LAUNCHER 1");
+            final String me = getPackageName();
+            if (MockGpsService.isRunning(this)) {
+                stopService(new Intent(this, MockGpsService.class));
+                RootShell.run("appops set " + me + " android:mock_location deny");
+                runOnUiThread(() -> { refreshMockLabel(); log("📍 Mock location OFF — real GPS is back."); });
+                return;
             }
+            if (!Prefs.hasSpot(this)) {
+                runOnUiThread(() -> { log("📌 No spot saved yet — set one first."); setMockSpot(); });
+                return;
+            }
+            // runtime permissions + select GD Toolbox as the mock app, all via root
+            RootShell.run("pm grant " + me + " android.permission.ACCESS_FINE_LOCATION; " +
+                    "pm grant " + me + " android.permission.ACCESS_COARSE_LOCATION; " +
+                    // no visible notification: with this permission off, Android 13 keeps the
+                    // service running but never shows its notification
+                    "pm revoke " + me + " android.permission.POST_NOTIFICATIONS");
+            // make sure the old Fake GPS app isn't fighting us
+            RootShell.run("appops set " + MOCK_PKG + " android:mock_location deny; am force-stop " + MOCK_PKG);
+            RootShell.run("appops set " + me + " android:mock_location allow");
+            Prefs.setMockError(this, "");
+            try {
+                startForegroundService(new Intent(this, MockGpsService.class));
+                Thread.sleep(1500);
+            } catch (Exception e) {
+                Prefs.setMockError(this, "Could not start service: " + e.getMessage());
+            }
+            final boolean running = MockGpsService.isRunning(this);
+            final String err = Prefs.getMockError(this);
             runOnUiThread(() -> {
                 refreshMockLabel();
-                log("📍 Mock location " + (target ? "ON — Fake GPS selected & launched" : "OFF"));
+                if (running) log("📍 Mock location ON — sending " + spotText());
+                else log("✘ Mock failed to start. " + err);
             });
         }).start();
     }
 
     private void refreshMockLabel() {
-        new Thread(() -> {
-            boolean on = RootShell.run("appops get " + MOCK_PKG + " android:mock_location").out.toLowerCase().contains("allow");
-            runOnUiThread(() -> btnMock.setText("📍  Mock location: " + (on ? "ON" : "OFF")));
-        }).start();
+        final boolean on = MockGpsService.isRunning(this);
+        btnMock.setText("📍  Mock location: " + (on ? "ON" : "OFF"));
+    }
+
+    private String spotText() {
+        Double[] s = Prefs.getSpot(this);
+        return s == null ? "not set" : String.format(java.util.Locale.US, "%.6f, %.6f", s[0], s[1]);
+    }
+
+    private void refreshSpotLabel() {
+        btnMockSpot.setText("📌  Mock spot: " + spotText());
+    }
+
+    private void setMockSpot() {
+        final EditText et = new EditText(this);
+        et.setInputType(InputType.TYPE_CLASS_TEXT);
+        et.setSingleLine(false);
+        et.setHint("4.597500, 101.090100");
+        Double[] cur = Prefs.getSpot(this);
+        if (cur != null) et.setText(String.format(java.util.Locale.US, "%.6f, %.6f", cur[0], cur[1]));
+        new AlertDialog.Builder(this)
+                .setTitle("Mock spot")
+                .setMessage("Paste latitude, longitude — or a full Google Maps link that contains the coordinates.")
+                .setView(et)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", (d, w) -> {
+                    double[] p = MockGpsService.parseSpot(et.getText().toString());
+                    if (p == null) {
+                        Toast.makeText(this, "Couldn't read coordinates", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    Prefs.setSpot(this, p[0], p[1]);
+                    refreshSpotLabel();
+                    log("📌 Spot saved: " + spotText());
+                    if (MockGpsService.isRunning(this)) {
+                        // restart so the new spot takes effect immediately
+                        stopService(new Intent(this, MockGpsService.class));
+                        new android.os.Handler().postDelayed(() -> {
+                            try { startForegroundService(new Intent(this, MockGpsService.class)); }
+                            catch (Exception ignore) { }
+                        }, 600);
+                    }
+                })
+                .show();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refreshMockLabel();
     }
 
     private void log(String s) {
